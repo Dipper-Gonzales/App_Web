@@ -1,0 +1,339 @@
+{% extends 'base.html' %}
+{% block titulo %}Análisis estadístico{% endblock %}
+{% block cabecera %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+{% endblock %}
+{% macro v(x) %}{{ fmt(x, unidad) }}{% endmacro %}
+{% macro f4(x) %}{{ '%.4f'|format(x) }}{% endmacro %}
+
+{% block contenido %}
+<header class="encabezado no-imprimir">
+  <div>
+    <h1>Análisis estadístico</h1>
+    <p class="sub">Informe descriptivo e inferencial generado con los datos de la base.</p>
+  </div>
+  <button class="boton" onclick="window.print()">Imprimir / guardar PDF</button>
+</header>
+
+<form class="filtros no-imprimir" method="get">
+  <label>Variable a analizar
+    <select name="variable">
+      {% for clave, (nombre, u) in variables.items() %}
+        <option value="{{ clave }}" {{ 'selected' if clave == variable }}>{{ nombre }} ({{ u }})</option>
+      {% endfor %}
+    </select>
+  </label>
+  <label>Desde <input type="date" name="desde" value="{{ desde }}"></label>
+  <label>Hasta <input type="date" name="hasta" value="{{ hasta }}"></label>
+  <button class="boton primario">Generar informe</button>
+</form>
+
+<article class="informe">
+<h1 class="solo-imprimir">Informe estadístico — Sistema Billar</h1>
+
+<section class="tarjeta">
+  <h2>1. Descripción de los datos</h2>
+  <table class="tabla ficha">
+    <tr><th>Población</th><td>Sesiones de juego (uso de una mesa, desde que se abre hasta que se cobra)</td></tr>
+    <tr><th>Muestra</th><td>{{ n }} sesiones cerradas entre el {{ desde.strftime('%d/%m/%Y') }} y el {{ hasta.strftime('%d/%m/%Y') }}</td></tr>
+    <tr><th>Variable principal</th><td>{{ nombre_var }} ({{ unidad }}) — cuantitativa continua</td></tr>
+    <tr><th>Variables secundarias</th><td>Tipo de mesa y día de la semana (cualitativas); ingreso diario (Bs)</td></tr>
+    <tr><th>Fuente</th><td>Base de datos PostgreSQL del sistema (tablas <code>sesiones</code>, <code>mesas</code>, <code>consumos</code>)</td></tr>
+  </table>
+</section>
+
+{% if insuficiente %}
+  <section class="tarjeta"><p>Se necesitan al menos 10 sesiones cerradas en el rango elegido para generar el informe. Amplía las fechas.</p></section>
+{% else %}
+
+<h2 class="titulo-parte">PARTE I — ESTADÍSTICA DESCRIPTIVA</h2>
+
+<section class="tarjeta">
+  <h2>2. Tabla de distribución de frecuencias: {{ nombre_var }}</h2>
+  <p class="metodo">
+    n = {{ tabla.n }} · Rango R = {{ v(tabla.rango) }} ·
+    N.º de intervalos (Sturges) k = 1 + 3.322·log₁₀({{ tabla.n }}) ≈ {{ tabla.k }} ·
+    Amplitud A = R / k ≈ {{ tabla.amplitud }}
+  </p>
+  <table class="tabla">
+    <thead><tr><th>N.º</th><th>Intervalo [Lᵢ – Lₛ)</th><th class="num">Marca de clase xᵢ</th><th class="num">fᵢ</th><th class="num">Fᵢ</th><th class="num">hᵢ</th><th class="num">Hᵢ</th><th class="num">%</th></tr></thead>
+    <tbody>
+    {% for f in tabla.filas %}
+      <tr><td>{{ f.i }}</td><td>{{ '%g'|format(f.li) }} – {{ '%g'|format(f.ls) }}</td><td class="num">{{ '%g'|format(f.xi) }}</td>
+          <td class="num">{{ f.fi }}</td><td class="num">{{ f.Fi }}</td><td class="num">{{ f4(f.hi) }}</td>
+          <td class="num">{{ f4(f.Hi) }}</td><td class="num">{{ '%.2f'|format(f.hi * 100) }} %</td></tr>
+    {% endfor %}
+    </tbody>
+    <tfoot><tr><th colspan="3">Total</th><th class="num">{{ tabla.n }}</th><th></th><th class="num">1.0000</th><th></th><th class="num">100.00 %</th></tr></tfoot>
+  </table>
+  <p class="nota">fᵢ: frecuencia absoluta · Fᵢ: absoluta acumulada · hᵢ: relativa · Hᵢ: relativa acumulada</p>
+</section>
+
+<div class="dos-columnas iguales">
+  <section class="tarjeta">
+    <h2>3. Frecuencias por tipo de mesa</h2>
+    <table class="tabla">
+      <thead><tr><th>Tipo de mesa</th><th class="num">fᵢ</th><th class="num">hᵢ</th><th class="num">%</th></tr></thead>
+      <tbody>
+      {% for f in tabla_tipo.filas %}
+        <tr><td>{{ f.categoria }}</td><td class="num">{{ f.fi }}</td><td class="num">{{ f4(f.hi) }}</td><td class="num">{{ '%.2f'|format(f.hi * 100) }} %</td></tr>
+      {% endfor %}
+      </tbody>
+      <tfoot><tr><th>Total</th><th class="num">{{ tabla_tipo.n }}</th><th class="num">1.0000</th><th class="num">100.00 %</th></tr></tfoot>
+    </table>
+  </section>
+  <section class="tarjeta">
+    <h2>4. Frecuencias por día de la semana</h2>
+    <table class="tabla">
+      <thead><tr><th>Día</th><th class="num">fᵢ</th><th class="num">Fᵢ</th><th class="num">hᵢ</th><th class="num">%</th></tr></thead>
+      <tbody>
+      {% for f in tabla_dia.filas %}
+        <tr><td>{{ f.categoria }}</td><td class="num">{{ f.fi }}</td><td class="num">{{ f.Fi }}</td><td class="num">{{ f4(f.hi) }}</td><td class="num">{{ '%.2f'|format(f.hi * 100) }} %</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </section>
+</div>
+
+<section class="tarjeta">
+  <h2>5. Medidas de tendencia central</h2>
+  <table class="tabla medidas">
+    <thead><tr><th>Medida</th><th class="num">Datos sin agrupar</th><th class="num">Datos agrupados (tabla)</th><th>Fórmula (agrupados)</th></tr></thead>
+    <tbody>
+      <tr><td>Media aritmética x̄</td><td class="num">{{ v(desc.media) }}</td><td class="num">{{ v(agrup.media) }}</td><td class="formula">x̄ = Σ xᵢ·fᵢ / n</td></tr>
+      <tr><td>Mediana Me</td><td class="num">{{ v(desc.mediana) }}</td><td class="num">{{ v(agrup.mediana) }}</td><td class="formula">Me = Lᵢ + ((n/2 − Fᵢ₋₁) / fᵢ)·A</td></tr>
+      <tr><td>Moda Mo</td><td class="num">{{ v(desc.moda) if desc.moda is not none else 'Multimodal' }}</td><td class="num">{{ v(agrup.moda) }}</td><td class="formula">Mo = Lᵢ + (d₁ / (d₁ + d₂))·A · clase modal [{{ '%g'|format(agrup.clase_modal[0]) }} – {{ '%g'|format(agrup.clase_modal[1]) }})</td></tr>
+    </tbody>
+  </table>
+  <p class="interpretacion"><strong>Interpretación:</strong> {{ texto.central }}</p>
+</section>
+
+<section class="tarjeta">
+  <h2>6. Medidas de dispersión, posición y forma</h2>
+  <div class="dos-columnas iguales sin-margen">
+    <table class="tabla medidas">
+      <tbody>
+        <tr><td>Mínimo</td><td class="num">{{ v(desc.minimo) }}</td></tr>
+        <tr><td>Máximo</td><td class="num">{{ v(desc.maximo) }}</td></tr>
+        <tr><td>Rango R</td><td class="num">{{ v(desc.rango) }}</td></tr>
+        <tr><td>Varianza muestral s²</td><td class="num">{{ '%.4f'|format(desc.varianza) }}</td></tr>
+        <tr><td>Desviación estándar s</td><td class="num">{{ v(desc.desviacion) }}</td></tr>
+        <tr><td>Coeficiente de variación CV</td><td class="num">{{ '%.2f'|format(desc.cv) }} %</td></tr>
+        <tr><td>Error estándar s/√n</td><td class="num">{{ v(desc.error_estandar) }}</td></tr>
+      </tbody>
+    </table>
+    <table class="tabla medidas">
+      <tbody>
+        <tr><td>Percentil 10 (P₁₀)</td><td class="num">{{ v(desc.p10) }}</td></tr>
+        <tr><td>Cuartil 1 (Q₁)</td><td class="num">{{ v(desc.q1) }}</td></tr>
+        <tr><td>Cuartil 3 (Q₃)</td><td class="num">{{ v(desc.q3) }}</td></tr>
+        <tr><td>Percentil 90 (P₉₀)</td><td class="num">{{ v(desc.p90) }}</td></tr>
+        <tr><td>Rango intercuartílico (Q₃ − Q₁)</td><td class="num">{{ v(desc.ric) }}</td></tr>
+        <tr><td>Coef. de asimetría (Fisher)</td><td class="num">{{ f4(desc.asimetria) }}</td></tr>
+        <tr><td>Curtosis (exceso)</td><td class="num">{{ f4(desc.curtosis) }}</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="nota">Varianza agrupada: {{ '%.4f'|format(agrup.varianza) }} · desviación agrupada: {{ v(agrup.desviacion) }}. Fórmula muestral: s² = Σ(xᵢ − x̄)² / (n − 1).</p>
+  <p class="interpretacion"><strong>Interpretación:</strong> {{ texto.dispersion }}</p>
+</section>
+
+<section class="tarjeta">
+  <h2>7. Gráficos</h2>
+  <div class="dos-columnas iguales sin-margen">
+    <figure>
+      <figcaption>Gráfico 1. Histograma de frecuencias — {{ nombre_var }} ({{ unidad }})</figcaption>
+      <div class="grafico"><canvas id="g-hist" role="img" aria-label="Histograma"></canvas></div>
+    </figure>
+    <figure>
+      <figcaption>Gráfico 2. Ojiva (frecuencia relativa acumulada, %)</figcaption>
+      <div class="grafico"><canvas id="g-ojiva" role="img" aria-label="Ojiva"></canvas></div>
+    </figure>
+  </div>
+
+  <figure>
+    <figcaption>Gráfico 3. Diagrama de caja y bigotes — {{ nombre_var }} ({{ unidad }})</figcaption>
+    <svg viewBox="0 0 {{ caja.ancho }} 120" class="caja" role="img" aria-label="Diagrama de caja">
+      <line x1="{{ caja.b_inf }}" x2="{{ caja.q1 }}" y1="45" y2="45" class="bigote"/>
+      <line x1="{{ caja.q3 }}" x2="{{ caja.b_sup }}" y1="45" y2="45" class="bigote"/>
+      <line x1="{{ caja.b_inf }}" x2="{{ caja.b_inf }}" y1="30" y2="60" class="bigote"/>
+      <line x1="{{ caja.b_sup }}" x2="{{ caja.b_sup }}" y1="30" y2="60" class="bigote"/>
+      <rect x="{{ caja.q1 }}" y="20" width="{{ caja.q3 - caja.q1 }}" height="50" rx="4" class="cuerpo"/>
+      <line x1="{{ caja.mediana }}" x2="{{ caja.mediana }}" y1="20" y2="70" class="mediana"/>
+      <circle cx="{{ caja.media }}" cy="45" r="5" class="media"/>
+      <line x1="20" x2="{{ caja.ancho - 20 }}" y1="88" y2="88" class="eje"/>
+      {% for x, valor in caja.marcas %}
+        <line x1="{{ x }}" x2="{{ x }}" y1="88" y2="93" class="eje"/>
+        <text x="{{ x }}" y="108" text-anchor="middle">{{ '%g'|format(valor|round(1)) }}</text>
+      {% endfor %}
+    </svg>
+    <p class="nota">Caja: Q₁ a Q₃ · línea: mediana · punto: media · bigotes: valores dentro de 1.5·RIC · {{ desc.atipicos }} atípicos.</p>
+  </figure>
+
+  <figure>
+    <figcaption>Gráfico 4. Número de sesiones por día de la semana</figcaption>
+    <div class="grafico"><canvas id="g-dias" role="img" aria-label="Sesiones por día"></canvas></div>
+  </figure>
+</section>
+
+<h2 class="titulo-parte">PARTE II — ESTADÍSTICA INFERENCIAL</h2>
+
+<section class="tarjeta">
+  <h2>8. Intervalo de confianza para la media ({{ '%.0f'|format(confianza * 100) }} %)</h2>
+  <p class="metodo">IC = x̄ ± t<sub>(α/2, n−1)</sub> · s/√n</p>
+  <table class="tabla medidas">
+    <tbody>
+      <tr><td>Media muestral x̄</td><td class="num">{{ v(ic.media) }}</td></tr>
+      <tr><td>Error estándar s/√n</td><td class="num">{{ f4(ic.error_estandar) }}</td></tr>
+      <tr><td>Grados de libertad</td><td class="num">{{ ic.gl }}</td></tr>
+      <tr><td>Valor crítico t</td><td class="num">{{ f4(ic.t_critico) }}</td></tr>
+      <tr><td>Margen de error E</td><td class="num">{{ v(ic.margen) }}</td></tr>
+      <tr class="destacado"><td>Intervalo de confianza</td><td class="num">[ {{ v(ic.inferior) }} ; {{ v(ic.superior) }} ]</td></tr>
+    </tbody>
+  </table>
+  <p class="interpretacion"><strong>Interpretación:</strong> {{ texto.ic }}</p>
+</section>
+
+{% if prueba %}
+<section class="tarjeta">
+  <h2>9. Prueba de hipótesis: ¿viernes y sábado generan más ingreso diario?</h2>
+  <ol class="pasos">
+    <li><strong>Hipótesis</strong><br>
+      H₀: μ<sub>Vie–Sáb</sub> = μ<sub>Dom–Jue</sub> (el ingreso diario promedio es igual)<br>
+      H₁: μ<sub>Vie–Sáb</sub> &gt; μ<sub>Dom–Jue</sub> (el ingreso diario es mayor en viernes y sábado)</li>
+    <li><strong>Nivel de significancia:</strong> α = {{ alfa }} (prueba unilateral derecha)</li>
+    <li><strong>Estadístico de prueba:</strong> t de Welch para dos medias independientes con varianzas no supuestas iguales:
+      <span class="formula">t = (x̄₁ − x̄₂) / √(s₁²/n₁ + s₂²/n₂)</span></li>
+    <li><strong>Cálculos</strong>
+      <table class="tabla medidas">
+        <thead><tr><th></th><th class="num">Vie–Sáb</th><th class="num">Dom–Jue</th></tr></thead>
+        <tbody>
+          <tr><td>n (días)</td><td class="num">{{ prueba.na }}</td><td class="num">{{ prueba.nb }}</td></tr>
+          <tr><td>Media del ingreso diario</td><td class="num">Bs {{ '{:,.2f}'.format(prueba.media_a) }}</td><td class="num">Bs {{ '{:,.2f}'.format(prueba.media_b) }}</td></tr>
+          <tr><td>Desviación estándar</td><td class="num">Bs {{ '{:,.2f}'.format(prueba.desv_a) }}</td><td class="num">Bs {{ '{:,.2f}'.format(prueba.desv_b) }}</td></tr>
+        </tbody>
+      </table>
+      t calculado = <strong>{{ f4(prueba.t) }}</strong> · gl (Welch) = {{ '%.2f'|format(prueba.gl) }} ·
+      t crítico = {{ f4(prueba.t_critico) }} · <strong>{{ texto_p(prueba.p) }}</strong></li>
+    <li><strong>Regla de decisión:</strong> se rechaza H₀ si t calculado &gt; t crítico (equivalente: p &lt; α).</li>
+    <li><strong>Decisión y conclusión:</strong> {{ texto.prueba }}</li>
+  </ol>
+  <figure>
+    <figcaption>Gráfico 5. Ingreso diario promedio por grupo (Bs)</figcaption>
+    <div class="grafico bajo"><canvas id="g-medias" role="img" aria-label="Comparación de medias"></canvas></div>
+  </figure>
+</section>
+{% endif %}
+
+<section class="tarjeta">
+  <h2>10. Correlación y regresión lineal: tiempo de juego vs. consumo</h2>
+  <p class="metodo">X = duración de la sesión (min) · Y = gasto en consumos (Bs) · n = {{ corr.n }} sesiones</p>
+
+  <h3>10.1 Coeficiente de correlación de Pearson</h3>
+  <p class="metodo">H₀: ρ = 0 (no hay relación lineal) · H₁: ρ ≠ 0 · t = r·√((n−2)/(1−r²))</p>
+  <table class="tabla medidas">
+    <tbody>
+      <tr><td>r de Pearson</td><td class="num">{{ f4(corr.r) }}</td></tr>
+      <tr><td>t calculado (gl = {{ corr.gl }})</td><td class="num">{{ f4(corr.t) }}</td></tr>
+      <tr class="destacado"><td>Valor p (bilateral)</td><td class="num">{{ texto_p(corr.p) }}</td></tr>
+    </tbody>
+  </table>
+  <p class="interpretacion"><strong>Interpretación:</strong> {{ texto.correlacion }}</p>
+
+  <h3>10.2 Regresión lineal simple (mínimos cuadrados)</h3>
+  <p class="metodo">Ŷ = a + b·X · b = Sxy / Sxx · a = ȳ − b·x̄</p>
+  <table class="tabla medidas">
+    <tbody>
+      <tr><td>Intersección a</td><td class="num">{{ f4(reg.a) }}</td></tr>
+      <tr><td>Pendiente b</td><td class="num">{{ f4(reg.b) }}</td></tr>
+      <tr><td>IC {{ '%.0f'|format((1 - alfa) * 100) }} % para b</td><td class="num">[ {{ f4(reg.ic_b[0]) }} ; {{ f4(reg.ic_b[1]) }} ]</td></tr>
+      <tr><td>Coef. de determinación R²</td><td class="num">{{ f4(reg.r2) }}</td></tr>
+      <tr><td>Error estándar de estimación</td><td class="num">{{ f4(reg.error_estimacion) }}</td></tr>
+      <tr><td>Prueba de la pendiente (H₀: β = 0)</td><td class="num">t = {{ f4(reg.t) }} · {{ texto_p(reg.p) }}</td></tr>
+      <tr class="destacado"><td>Ecuación</td><td class="num">Ŷ = {{ f4(reg.a) }} + {{ f4(reg.b) }}·X</td></tr>
+    </tbody>
+  </table>
+  <p class="interpretacion"><strong>Interpretación:</strong> {{ texto.regresion }}</p>
+  <figure>
+    <figcaption>Gráfico 6. Diagrama de dispersión con recta de regresión</figcaption>
+    <div class="grafico alto"><canvas id="g-disp" role="img" aria-label="Dispersión minutos vs consumo"></canvas></div>
+  </figure>
+</section>
+
+<section class="tarjeta">
+  <h2>11. Conclusiones</h2>
+  <ul class="conclusiones">
+    <li>{{ texto.central }}</li>
+    <li>Con {{ '%.0f'|format(confianza * 100) }} % de confianza, la media de «{{ nombre_var|lower }}» está entre {{ v(ic.inferior) }} y {{ v(ic.superior) }}.</li>
+    {% if prueba %}<li>{{ texto.prueba }}</li>{% endif %}
+    <li>{{ texto.correlacion }} El modelo Ŷ = {{ '%.2f'|format(reg.a) }} + {{ f4(reg.b) }}·X explica el {{ '%.1f'|format(reg.r2 * 100) }} % de la variación del consumo.</li>
+  </ul>
+</section>
+{% endif %}
+</article>
+{% endblock %}
+
+{% block scripts %}
+{% if not insuficiente %}
+<script>
+  const d = {{ graficos|tojson }};
+  const AZUL = '#257de0', NARANJA = '#f47230';
+  Chart.defaults.font.family = getComputedStyle(document.body).fontFamily;
+  Chart.defaults.color = '#666666';
+  Chart.defaults.animation = false;   // para que se impriman completos
+  const eje = titulo => ({beginAtZero: true, grid: {color: '#eeeeee'}, border: {display: false},
+                          title: {display: !!titulo, text: titulo}});
+  const sinRejilla = titulo => ({grid: {display: false}, border: {color: '#cccccc'},
+                                 title: {display: !!titulo, text: titulo}});
+  const base = (extra = {}) => ({maintainAspectRatio: false, plugins: {legend: {display: false}}, ...extra});
+
+  // Histograma: barras juntas (sin espacio entre clases)
+  new Chart(document.getElementById('g-hist'), {
+    type: 'bar',
+    data: {labels: d.hist_etiquetas, datasets: [{data: d.hist_fi, backgroundColor: AZUL,
+      borderColor: '#ffffff', borderWidth: 1, barPercentage: 1, categoryPercentage: 1}]},
+    options: base({scales: {x: sinRejilla('{{ unidad }}'), y: eje('Frecuencia fᵢ')},
+      plugins: {legend: {display: false}, tooltip: {callbacks: {label: c => c.raw + ' sesiones'}}}})
+  });
+
+  // Ojiva
+  new Chart(document.getElementById('g-ojiva'), {
+    type: 'line',
+    data: {labels: d.ojiva_x, datasets: [{data: d.ojiva_y, borderColor: AZUL, borderWidth: 2,
+      pointRadius: 4, pointBackgroundColor: AZUL, tension: 0}]},
+    options: base({scales: {x: sinRejilla('Límite superior ({{ unidad }})'), y: {...eje('Hᵢ (%)'), max: 100}},
+      plugins: {legend: {display: false}, tooltip: {callbacks: {label: c => c.raw + ' % acumulado'}}}})
+  });
+
+  // Sesiones por día de la semana
+  new Chart(document.getElementById('g-dias'), {
+    type: 'bar',
+    data: {labels: d.dia_etiquetas, datasets: [{data: d.dia_fi, backgroundColor: AZUL, borderRadius: 4, maxBarThickness: 48}]},
+    options: base({scales: {x: sinRejilla(), y: eje('Sesiones')}})
+  });
+
+  // Comparación de medias (prueba de hipótesis)
+  if (document.getElementById('g-medias')) new Chart(document.getElementById('g-medias'), {
+    type: 'bar',
+    data: {labels: ['Viernes y sábado', 'Domingo a jueves'], datasets: [{data: d.medias,
+      backgroundColor: [NARANJA, AZUL], borderRadius: 4, maxBarThickness: 60}]},
+    options: base({indexAxis: 'y', scales: {x: eje('Bs por día'), y: sinRejilla()},
+      plugins: {legend: {display: false}, tooltip: {callbacks: {label: c => 'Bs ' + c.raw.toLocaleString('en-US')}}}})
+  });
+
+  // Dispersión + recta de regresión
+  new Chart(document.getElementById('g-disp'), {
+    data: {datasets: [
+      {type: 'scatter', label: 'Sesiones', data: d.puntos, backgroundColor: 'rgba(37,125,224,0.35)',
+       pointRadius: 3, pointHoverRadius: 5},
+      {type: 'line', label: 'Recta de regresión', data: d.recta, borderColor: NARANJA, borderWidth: 2,
+       pointRadius: 0},
+    ]},
+    options: {maintainAspectRatio: false,
+      scales: {x: {type: 'linear', ...eje('Duración (min)'), beginAtZero: false}, y: eje('Consumo (Bs)')},
+      plugins: {legend: {position: 'top', align: 'start', labels: {boxWidth: 12, boxHeight: 12}},
+        tooltip: {callbacks: {label: c => `${c.raw.x} min → Bs ${c.raw.y}`}}}}
+  });
+</script>
+{% endif %}
+{% endblock %}

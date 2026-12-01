@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block titulo %}Billar{% endblock %} · Sistema Billar</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/estilos.css') }}">
+  {% block cabecera %}{% endblock %}
+</head>
+<body>
+  <aside class="barra">
+    <div class="marca"><span class="bola">8</span> Billar<small>Sistema de gestión</small></div>
+    <nav>
+      {% set ep = request.endpoint %}
+      <a href="{{ url_for('panel_mesas') }}" class="{{ 'activo' if ep in ('panel_mesas','ver_sesion','ticket') }}">Mesas</a>
+      <a href="{{ url_for('productos') }}" class="{{ 'activo' if ep == 'productos' }}">Productos e inventario</a>
+      <a href="{{ url_for('historial') }}" class="{{ 'activo' if ep == 'historial' }}">Historial</a>
+      <a href="{{ url_for('estadisticas') }}" class="{{ 'activo' if ep == 'estadisticas' }}">Estadísticas</a>
+      <a href="{{ url_for('configurar_mesas') }}" class="{{ 'activo' if ep == 'configurar_mesas' }}">Configurar mesas</a>
+      <a href="{{ url_for('analisis') }}" class="{{ 'activo' if ep == 'analisis' }}">Análisis estadístico</a>
+    </nav>
+    <div class="reloj" id="reloj">{{ ahora.strftime('%H:%M') }}</div>
+  </aside>
+
+  <main class="contenido">
+    {% with mensajes = get_flashed_messages(with_categories=true) %}
+      {% for categoria, mensaje in mensajes %}
+        <div class="aviso aviso-{{ categoria }}">{{ mensaje }}</div>
+      {% endfor %}
+    {% endwith %}
+    {% block contenido %}{% endblock %}
+  </main>
+
+  <script src="{{ url_for('static', filename='js/temporizador.js') }}"></script>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

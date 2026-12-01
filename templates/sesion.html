@@ -1,0 +1,71 @@
+{% extends 'base.html' %}
+{% block titulo %}Mesa {{ sesion.numero }}{% endblock %}
+{% block contenido %}
+<header class="encabezado">
+  <div>
+    <a class="volver" href="{{ url_for('panel_mesas') }}">← Volver a mesas</a>
+    <h1>Mesa {{ sesion.numero }} <span class="etiqueta">{{ sesion.tipo }}</span></h1>
+    <p class="sub">{{ sesion.cliente or 'Cliente sin nombre' }} · abierta a las {{ sesion.inicio.strftime('%H:%M') }} · tarifa {{ sesion.tarifa_hora|bs }}/hora</p>
+  </div>
+</header>
+
+<div class="dos-columnas">
+  <section class="tarjeta">
+    <h2>Consumos cargados a la mesa</h2>
+    <form method="post" action="{{ url_for('agregar_consumo', sesion_id=sesion.id) }}" class="form-linea">
+      <select name="producto_id" required>
+        <option value="">— Elegir producto —</option>
+        {% for categoria, grupo in productos|groupby('categoria') %}
+          <optgroup label="{{ categoria }}">
+            {% for p in grupo %}
+              <option value="{{ p.id }}">{{ p.nombre }} — {{ p.precio|bs }} (stock {{ p.stock }})</option>
+            {% endfor %}
+          </optgroup>
+        {% endfor %}
+      </select>
+      <input type="number" name="cantidad" value="1" min="1" class="corto" required>
+      <button class="boton primario">Agregar</button>
+    </form>
+
+    <table class="tabla">
+      <thead><tr><th>Producto</th><th class="num">Cant.</th><th class="num">P. unit.</th><th class="num">Subtotal</th><th></th></tr></thead>
+      <tbody>
+      {% for c in consumos %}
+        <tr>
+          <td>{{ c.nombre }} <small class="gris">{{ c.fecha.strftime('%H:%M') }}</small></td>
+          <td class="num">{{ c.cantidad }}</td>
+          <td class="num">{{ c.precio_unitario|bs }}</td>
+          <td class="num">{{ c.subtotal|bs }}</td>
+          <td class="num">
+            <form method="post" action="{{ url_for('eliminar_consumo', consumo_id=c.id) }}">
+              <button class="enlace-peligro" title="Quitar">Quitar</button>
+            </form>
+          </td>
+        </tr>
+      {% else %}
+        <tr><td colspan="5" class="vacio">Aún no hay consumos.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </section>
+
+  <aside class="tarjeta cuenta">
+    <h2>Cuenta actual</h2>
+    <div class="tiempo grande" data-segundos="{{ sesion.segundos }}" data-tarifa="{{ sesion.tarifa_hora }}" data-consumo="{{ total_consumo }}">
+      <span class="crono">--:--:--</span>
+    </div>
+    <dl class="cuenta-lineas">
+      <dt>Tiempo (estimado)</dt><dd class="tiempo-monto" data-segundos="{{ sesion.segundos }}" data-tarifa="{{ sesion.tarifa_hora }}">—</dd>
+      <dt>Consumos</dt><dd>{{ total_consumo|bs }}</dd>
+      <dt class="total">Total a cobrar</dt><dd class="total" id="total-vivo" data-segundos="{{ sesion.segundos }}" data-tarifa="{{ sesion.tarifa_hora }}" data-consumo="{{ total_consumo }}">—</dd>
+    </dl>
+    <form method="post" action="{{ url_for('cerrar_sesion', sesion_id=sesion.id) }}">
+      <button class="boton primario ancho">Cerrar mesa y cobrar</button>
+    </form>
+    <form method="post" action="{{ url_for('cancelar_sesion', sesion_id=sesion.id) }}"
+          onsubmit="return confirm('¿Anular esta sesión? No quedará registro y se devolverá el stock.');">
+      <button class="enlace-peligro">Anular (abierta por error)</button>
+    </form>
+  </aside>
+</div>
+{% endblock %}

@@ -1,0 +1,62 @@
+{% extends 'base.html' %}
+{% block titulo %}Configurar mesas{% endblock %}
+{% block contenido %}
+<header class="encabezado">
+  <div>
+    <h1>Configurar mesas</h1>
+    <p class="sub">Registra las mesas del local y su tarifa por hora.</p>
+  </div>
+</header>
+
+<section class="tarjeta">
+  <h2 id="titulo-form">Nueva mesa</h2>
+  <form method="post" action="{{ url_for('guardar_mesa') }}" class="form-linea" id="form-mesa">
+    <input type="hidden" name="id">
+    <input type="number" name="numero" placeholder="N° mesa" min="1" class="corto" required>
+    <select name="tipo">{% for t in tipos %}<option>{{ t }}</option>{% endfor %}</select>
+    <input type="number" name="tarifa_hora" placeholder="Tarifa Bs/hora" step="0.5" min="0.5" required>
+    <button class="boton primario">Guardar</button>
+    <button type="button" class="boton" id="cancelar-edicion" hidden>Cancelar</button>
+  </form>
+</section>
+
+<section class="tarjeta">
+  <table class="tabla">
+    <thead><tr><th>Mesa</th><th>Tipo</th><th class="num">Tarifa/hora</th><th>Estado</th><th></th></tr></thead>
+    <tbody>
+    {% for m in mesas %}
+      <tr class="{{ 'inactivo' if not m.activa }}">
+        <td>Mesa {{ m.numero }}</td>
+        <td>{{ m.tipo }}</td>
+        <td class="num">{{ m.tarifa_hora|bs }}</td>
+        <td>{% if not m.activa %}Inactiva{% elif m.ocupada %}En uso{% else %}Disponible{% endif %}</td>
+        <td class="num acciones">
+          <button type="button" class="enlace editar"
+                  data-mesa='{{ {"id": m.id, "numero": m.numero, "tipo": m.tipo, "tarifa_hora": m.tarifa_hora|float}|tojson }}'>Editar</button>
+          <form method="post" action="{{ url_for('cambiar_estado_mesa', mesa_id=m.id) }}">
+            <button class="enlace">{{ 'Desactivar' if m.activa else 'Activar' }}</button>
+          </form>
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endblock %}
+{% block scripts %}
+<script>
+  const form = document.getElementById('form-mesa');
+  const titulo = document.getElementById('titulo-form');
+  const cancelar = document.getElementById('cancelar-edicion');
+  document.querySelectorAll('.editar').forEach(btn => btn.addEventListener('click', () => {
+    const m = JSON.parse(btn.dataset.mesa);
+    for (const campo of ['id', 'numero', 'tipo', 'tarifa_hora']) form.elements[campo].value = m[campo];
+    titulo.textContent = 'Editar mesa ' + m.numero;
+    cancelar.hidden = false;
+  }));
+  cancelar.addEventListener('click', () => {
+    form.reset(); form.elements.id.value = '';
+    titulo.textContent = 'Nueva mesa'; cancelar.hidden = true;
+  });
+</script>
+{% endblock %}

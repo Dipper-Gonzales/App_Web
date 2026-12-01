@@ -1,0 +1,47 @@
+{% extends 'base.html' %}
+{% block titulo %}Mesas{% endblock %}
+{% block contenido %}
+<header class="encabezado">
+  <div>
+    <h1>Panel de mesas</h1>
+    <p class="sub">Abre una mesa cuando llega el cliente; el tiempo se cobra al cerrarla.</p>
+  </div>
+  <div class="resumen-hoy">
+    <div><span>Ocupadas</span><strong>{{ ocupadas }} / {{ mesas|length }}</strong></div>
+    <div><span>Cobrado hoy</span><strong>{{ hoy.ingreso|bs }}</strong></div>
+    <div><span>Sesiones hoy</span><strong>{{ hoy.sesiones }}</strong></div>
+  </div>
+</header>
+
+<section class="grilla-mesas">
+  {% for m in mesas %}
+  <article class="mesa {{ 'ocupada' if m.sesion_id else 'libre' }}">
+    <div class="mesa-cab">
+      <h2>Mesa {{ m.numero }}</h2>
+      <span class="etiqueta">{{ m.tipo }} · {{ m.tarifa_hora|bs }}/h</span>
+    </div>
+
+    {% if m.sesion_id %}
+      <div class="tiempo" data-segundos="{{ m.segundos }}" data-tarifa="{{ m.tarifa_hora }}"
+           data-consumo="{{ m.consumo }}">
+        <span class="crono">--:--:--</span>
+        <span class="monto">Bs 0.00</span>
+      </div>
+      <p class="detalle">
+        {{ m.cliente or 'Cliente sin nombre' }} · desde {{ m.inicio.strftime('%H:%M') }}<br>
+        Consumo: {{ m.consumo|bs }}
+      </p>
+      <a class="boton" href="{{ url_for('ver_sesion', sesion_id=m.sesion_id) }}">Consumos / Cobrar</a>
+    {% else %}
+      <div class="tiempo libre-txt">Libre</div>
+      <form method="post" action="{{ url_for('abrir_mesa', mesa_id=m.id) }}" class="form-abrir">
+        <input name="cliente" placeholder="Nombre del cliente (opcional)" maxlength="80">
+        <button class="boton primario">Abrir mesa</button>
+      </form>
+    {% endif %}
+  </article>
+  {% else %}
+    <p>No hay mesas activas. <a href="{{ url_for('configurar_mesas') }}">Registra una mesa</a>.</p>
+  {% endfor %}
+</section>
+{% endblock %}

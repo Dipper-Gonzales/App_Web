@@ -1,0 +1,143 @@
+{% extends 'base.html' %}
+{% block titulo %}Estadísticas{% endblock %}
+{% block cabecera %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+{% endblock %}
+{% block contenido %}
+<header class="encabezado">
+  <div>
+    <h1>Estadísticas</h1>
+    <p class="sub">Del {{ desde.strftime('%d/%m/%Y') }} al {{ hasta.strftime('%d/%m/%Y') }} ({{ dias }} días) · comparado con los {{ dias }} días anteriores</p>
+  </div>
+  <a class="boton" href="{{ url_for('exportar_csv', desde=desde, hasta=hasta) }}">Exportar CSV (Excel)</a>
+</header>
+
+<form class="filtros" method="get">
+  <label>Desde <input type="date" name="desde" value="{{ desde }}"></label>
+  <label>Hasta <input type="date" name="hasta" value="{{ hasta }}"></label>
+  <button class="boton primario">Aplicar</button>
+  <span class="rapidos">
+    {% for n, inicio in rapidos %}
+      <a href="{{ url_for('estadisticas', desde=inicio, hasta=hoy) }}">Últimos {{ n }} días</a>
+    {% endfor %}
+  </span>
+</form>
+
+{% macro kpi(titulo, valor, cambio=None) %}
+  <div class="kpi">
+    <span class="kpi-titulo">{{ titulo }}</span>
+    <strong class="kpi-valor">{{ valor }}</strong>
+    {% if cambio is not none %}
+      <span class="kpi-cambio {{ 'sube' if cambio >= 0 else 'baja' }}">{{ '▲' if cambio >= 0 else '▼' }} {{ cambio|abs }}% vs. anterior</span>
+    {% endif %}
+  </div>
+{% endmacro %}
+
+<section class="kpis">
+  {{ kpi('Ingreso total', kpis.ingreso_total|bs, cambios.ingreso_total) }}
+  {{ kpi('Sesiones', kpis.sesiones, cambios.sesiones) }}
+  {{ kpi('Horas jugadas', '%.0f h'|format(kpis.minutos / 60), cambios.minutos) }}
+  {{ kpi('Ticket promedio', kpis.ticket_promedio|bs, cambios.ticket_promedio) }}
+  {{ kpi('Ingreso por tiempo', kpis.ingreso_tiempo|bs) }}
+  {{ kpi('Ingreso por consumos', kpis.ingreso_consumo|bs) }}
+</section>
+
+<section class="tarjeta">
+  <h2>Ingresos por día</h2>
+  <div class="grafico alto"><canvas id="g-dias" aria-label="Ingresos por día, tiempo y consumos" role="img"></canvas></div>
+</section>
+
+<div class="dos-columnas iguales">
+  <section class="tarjeta">
+    <h2>Horas pico <small>sesiones iniciadas por hora</small></h2>
+    <div class="grafico"><canvas id="g-horas" role="img" aria-label="Sesiones por hora del día"></canvas></div>
+  </section>
+  <section class="tarjeta">
+    <h2>Ingreso por día de la semana</h2>
+    <div class="grafico"><canvas id="g-semana" role="img" aria-label="Ingreso por día de la semana"></canvas></div>
+  </section>
+</div>
+
+<div class="dos-columnas iguales">
+  <section class="tarjeta">
+    <h2>Rendimiento por mesa</h2>
+    <div class="grafico"><canvas id="g-mesas" role="img" aria-label="Ingreso por mesa"></canvas></div>
+    <table class="tabla compacta">
+      <thead><tr><th>Mesa</th><th class="num">Sesiones</th><th class="num">Tiempo</th><th class="num">Ocupación*</th><th class="num">Ingreso</th></tr></thead>
+      <tbody>
+      {% for m in por_mesa %}
+        <tr><td class="num" style="text-align:left">{{ m.numero }} <small class="gris">{{ m.tipo }}</small></td><td class="num">{{ m.sesiones }}</td>
+            <td class="num">{{ m.minutos|duracion }}</td><td class="num">{{ m.ocupacion }}%</td><td class="num">{{ m.ingreso|bs }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    <p class="nota">* Tiempo usado sobre {{ horas_apertura }} horas de atención por día.</p>
+  </section>
+  <section class="tarjeta">
+    <h2>Productos más vendidos</h2>
+    <div class="grafico"><canvas id="g-productos" role="img" aria-label="Productos más vendidos por monto"></canvas></div>
+    <table class="tabla compacta">
+      <thead><tr><th>Producto</th><th class="num">Unidades</th><th class="num">Monto</th></tr></thead>
+      <tbody>
+      {% for p in top_productos %}
+        <tr><td>{{ p.nombre }}</td><td class="num">{{ p.unidades }}</td><td class="num">{{ p.monto|bs }}</td></tr>
+      {% else %}
+        <tr><td colspan="3" class="vacio">Sin ventas en este rango.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </section>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  const datos = {{ graficos|tojson }};
+  const AZUL = '#257de0', NARANJA = '#f47230';
+  const bs = v => 'Bs ' + Number(v).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+
+  Chart.defaults.font.family = getComputedStyle(document.body).fontFamily;
+  Chart.defaults.color = '#666666';
+  Chart.defaults.plugins.tooltip.mode = 'index';
+  Chart.defaults.plugins.tooltip.intersect = false;
+
+  const ejes = (dinero, horizontal) => {
+    const valor = {beginAtZero: true, grid: {color: '#eeeeee'}, border: {display: false},
+                   ticks: {callback: v => dinero ? 'Bs ' + v.toLocaleString('en-US') : v}};
+    const categoria = {grid: {display: false}, border: {color: '#cccccc'}};
+    return horizontal ? {x: valor, y: categoria} : {x: categoria, y: valor};
+  };
+  const barra = {borderRadius: 4, borderSkipped: 'start', maxBarThickness: 28};
+
+  // 1) Ingresos por día: barras apiladas tiempo + consumos
+  new Chart(document.getElementById('g-dias'), {
+    type: 'bar',
+    data: {labels: datos.dias, datasets: [
+      {label: 'Por tiempo', data: datos.tiempo, backgroundColor: AZUL, ...barra, borderRadius: 0},
+      {label: 'Por consumos', data: datos.consumo, backgroundColor: NARANJA, ...barra,
+       borderColor: '#ffffff', borderWidth: {bottom: 2}},
+    ]},
+    options: {maintainAspectRatio: false,
+      scales: {...ejes(true), x: {stacked: true, grid: {display: false}}, y: {...ejes(true).y, stacked: true}},
+      plugins: {legend: {position: 'top', align: 'start', labels: {boxWidth: 12, boxHeight: 12}},
+        tooltip: {callbacks: {label: c => `${c.dataset.label}: ${bs(c.raw)}`,
+          footer: items => 'Total: ' + bs(items.reduce((s, i) => s + i.raw, 0))}}}}
+  });
+
+  // Gráficos de una sola serie (sin leyenda: el título la nombra)
+  function simple(id, etiquetas, valores, dinero, horizontal) {
+    new Chart(document.getElementById(id), {
+      type: 'bar',
+      data: {labels: etiquetas, datasets: [{data: valores, backgroundColor: AZUL, ...barra}]},
+      options: {maintainAspectRatio: false, indexAxis: horizontal ? 'y' : 'x',
+        scales: ejes(dinero, horizontal),
+        plugins: {legend: {display: false},
+          tooltip: {callbacks: {label: c => dinero ? bs(c.raw) : c.raw + ' sesiones'}}}}
+    });
+  }
+  simple('g-horas', datos.horas, datos.horas_sesiones, false, false);
+  simple('g-semana', datos.semana, datos.semana_ingreso, true, false);
+  simple('g-mesas', datos.mesas, datos.mesas_ingreso, true, true);
+  simple('g-productos', datos.productos, datos.productos_monto, true, true);
+</script>
+{% endblock %}

@@ -1,0 +1,46 @@
+{% extends 'base.html' %}
+{% block titulo %}Historial{% endblock %}
+{% block contenido %}
+<header class="encabezado">
+  <div>
+    <h1>Historial de sesiones</h1>
+    <p class="sub">{{ sesiones|length }} sesiones · total {{ total|bs }}</p>
+  </div>
+  <a class="boton" href="{{ url_for('exportar_csv', desde=desde, hasta=hasta) }}">Exportar CSV (Excel)</a>
+</header>
+
+<form class="filtros" method="get">
+  <label>Desde <input type="date" name="desde" value="{{ desde }}"></label>
+  <label>Hasta <input type="date" name="hasta" value="{{ hasta }}"></label>
+  <label>Mesa
+    <select name="mesa">
+      <option value="">Todas</option>
+      {% for m in mesas %}<option value="{{ m.numero }}" {{ 'selected' if mesa == m.numero }}>Mesa {{ m.numero }}</option>{% endfor %}
+    </select>
+  </label>
+  <button class="boton primario">Filtrar</button>
+</form>
+
+<section class="tarjeta">
+  <table class="tabla">
+    <thead><tr><th>Ticket</th><th>Mesa</th><th>Cliente</th><th>Entrada</th><th>Salida</th><th class="num">Tiempo</th><th class="num">Por tiempo</th><th class="num">Consumo</th><th class="num">Total</th></tr></thead>
+    <tbody>
+    {% for s in sesiones %}
+      <tr>
+        <td><a href="{{ url_for('ticket', sesion_id=s.id) }}">#{{ '%06d'|format(s.id) }}</a></td>
+        <td>{{ s.numero }}</td>
+        <td>{{ s.cliente or '—' }}</td>
+        <td>{{ s.inicio|fechahora }}</td>
+        <td>{{ s.fin|fechahora }}</td>
+        <td class="num">{{ s.minutos|duracion }}</td>
+        <td class="num">{{ s.monto_tiempo|bs }}</td>
+        <td class="num">{{ s.monto_consumo|bs }}</td>
+        <td class="num"><strong>{{ s.total|bs }}</strong></td>
+      </tr>
+    {% else %}
+      <tr><td colspan="9" class="vacio">No hay sesiones en este rango.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endblock %}

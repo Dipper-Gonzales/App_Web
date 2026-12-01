@@ -1,0 +1,30 @@
+{% extends 'base.html' %}
+{% block titulo %}Ticket #{{ sesion.id }}{% endblock %}
+{% block contenido %}
+<div class="no-imprimir acciones-ticket">
+  <a class="volver" href="{{ url_for('panel_mesas') }}">← Volver a mesas</a>
+  <button class="boton" onclick="window.print()">Imprimir ticket</button>
+</div>
+
+<article class="ticket">
+  <h1>BILLAR</h1>
+  <p class="centro">Ticket N° {{ '%06d'|format(sesion.id) }}</p>
+  <hr>
+  <p>Mesa {{ sesion.numero }} ({{ sesion.tipo }})<br>
+     Cliente: {{ sesion.cliente or '—' }}<br>
+     Entrada: {{ sesion.inicio|fechahora }}<br>
+     Salida: {{ sesion.fin|fechahora }}</p>
+  <hr>
+  <table>
+    <tr><td>Tiempo {{ sesion.minutos|duracion }} × {{ sesion.tarifa_hora|bs }}/h</td><td class="num">{{ sesion.monto_tiempo|bs }}</td></tr>
+    {% for c in consumos %}
+      <tr><td>{{ c.cantidad }} × {{ c.nombre }}</td><td class="num">{{ c.subtotal|bs }}</td></tr>
+    {% endfor %}
+  </table>
+  <hr>
+  <table>
+    <tr class="total"><td>TOTAL</td><td class="num">{{ sesion.total|bs }}</td></tr>
+  </table>
+  <p class="centro gris">¡Gracias por su visita!</p>
+</article>
+{% endblock %}
